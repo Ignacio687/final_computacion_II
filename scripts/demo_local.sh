@@ -39,7 +39,8 @@ die() {
 
 port_in_use() {
   local port="$1"
-  # Intento de bind en loopback IPv4 e IPv6: si falla, el puerto está ocupado.
+  # Mismo criterio que dual_stack (SO_REUSEADDR): sin eso, proxies localhost de
+  # WSL/Cursor dejan falso positivo "puerto ocupado" aunque el nodo sí pueda bindear.
   "$PYTHON" - "$port" <<'PY'
 import socket, sys
 port = int(sys.argv[1])
@@ -48,6 +49,7 @@ for family, addr in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
     try:
         if family == socket.AF_INET6:
             s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind((addr, port))
     except OSError:
         sys.exit(0)
@@ -75,34 +77,45 @@ reset_data() {
   rm -rf "${DEMO_DIR}"
 }
 
-stop_nodes() {
-  if [[ ! -f "$PIDFILE" ]]; then
-    echo "No hay pidfile en ${PIDFILE}; nada que detener."
-    return 0
+stop_orphan_nodes() {
+  # Por si el pidfile se borró (p.ej. --reset) y quedaron procesos hashcoin.
+  if pgrep -f 'hashcoin.py node start' >/dev/null 2>&1; then
+    echo "Deteniendo nodos huérfanos (hashcoin.py node start) ..."
+    pkill -TERM -f 'hashcoin.py node start' 2>/dev/null || true
+    sleep 0.5
+    pkill -KILL -f 'hashcoin.py node start' 2>/dev/null || true
   fi
+}
+
+stop_nodes() {
   local pid
-  echo "Deteniendo nodos (SIGTERM) ..."
-  while read -r pid; do
-    [[ -z "${pid}" ]] && continue
-    if kill -0 "$pid" 2>/dev/null; then
-      kill -TERM "$pid" 2>/dev/null || true
-    fi
-  done <"$PIDFILE"
-  # Espera breve a que bajen
-  local i=0
-  while read -r pid; do
-    [[ -z "${pid}" ]] && continue
-    while kill -0 "$pid" 2>/dev/null && (( i < 20 )); do
-      sleep 0.25
-      i=$((i + 1))
-    done
-    if kill -0 "$pid" 2>/dev/null; then
-      echo "WARNING: PID ${pid} no terminó; enviando SIGKILL" >&2
-      kill -KILL "$pid" 2>/dev/null || true
-    fi
-  done <"$PIDFILE"
-  rm -f "$PIDFILE"
-  echo "Nodos detenidos."
+  if [[ -f "$PIDFILE" ]]; then
+    echo "Deteniendo nodos (SIGTERM) ..."
+    while read -r pid; do
+      [[ -z "${pid}" ]] && continue
+      if kill -0 "$pid" 2>/dev/null; then
+        kill -TERM "$pid" 2>/dev/null || true
+      fi
+    done <"$PIDFILE"
+    # Espera breve a que bajen
+    local i=0
+    while read -r pid; do
+      [[ -z "${pid}" ]] && continue
+      while kill -0 "$pid" 2>/dev/null && (( i < 20 )); do
+        sleep 0.25
+        i=$((i + 1))
+      done
+      if kill -0 "$pid" 2>/dev/null; then
+        echo "WARNING: PID ${pid} no terminó; enviando SIGKILL" >&2
+        kill -KILL "$pid" 2>/dev/null || true
+      fi
+    done <"$PIDFILE"
+    rm -f "$PIDFILE"
+    echo "Nodos detenidos."
+  else
+    echo "No hay pidfile en ${PIDFILE}."
+  fi
+  stop_orphan_nodes
 }
 
 on_signal() {
