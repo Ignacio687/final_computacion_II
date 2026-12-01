@@ -67,6 +67,22 @@ def hosts_match(configured: str, observed: str) -> bool:
     return normalize_host(configured) == normalize_host(observed)
 
 
+def _is_loopback_host(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(strip_host_brackets(host)).is_loopback
+    except ValueError:
+        return False
+
+
+def loopback_hosts_equivalent(configured: str, observed: str) -> bool:
+    """True si ambas IPs son loopback (p. ej. ``127.0.0.1`` ↔ ``::1``).
+
+    No aplica a hostnames ni a direcciones no-loopback: la allowlist no se
+    debilita para peers remotos arbitrarios.
+    """
+    return _is_loopback_host(configured) and _is_loopback_host(observed)
+
+
 def _resolved_ips(host: str) -> set[str]:
     """IPs asociadas a un host (literal IP o resolución DNS)."""
     host = strip_host_brackets(host)
@@ -98,6 +114,12 @@ def peer_matches_hello(
         hello.listen_port,
     ):
         return True
+    # Demo local / peers mixtos: dial por ::1 hacia peer listado como 127.0.0.1
+    # (o al revés). Solo con listen_port coincidente y ambos extremos loopback.
+    if peer.port == hello.listen_port and loopback_hosts_equivalent(
+        peer.host, remote_host
+    ):
+        return True
     if peer.port == hello.listen_port and normalize_host(remote_host) in _resolved_ips(
         peer.host
     ):
@@ -117,7 +139,7 @@ def format_host_port(host: str, port: int) -> str:
 
 
 def resolve_bind_host(bind_host: str) -> str | None:
-    """``None`` = dual-stack automático; string = bind explícito."""
+    """``None`` = bind nativo IPv4+IPv6 (sockets dedicados); string = bind explícito."""
     value = bind_host.strip().lower()
     if value in {"", "auto", "*", "all"}:
         return None
