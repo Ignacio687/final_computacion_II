@@ -16,12 +16,15 @@ class MiningResult:
 
 class IProofOfWork(ABC):
     """Contrato para resolver y verificar el PoW de un bloque.
-    `mine` es CPU-bound y bloqueante; se ejecuta en ProcessPoolExecutor."""
+    `mine` es CPU-bound y bloqueante; se ejecuta en ProcessPoolExecutor.
+    Con `pow_workers > 1` el minado reparte la búsqueda entre N tareas del pool; el contrato
+    de la interfaz sigue siendo un `mine` por candidato."""
 
     @abstractmethod
     def mine(self, block_candidate: Block) -> MiningResult:
-        """Itera nonce desde 0 hasta encontrar un hash que cumpla la dificultad
-        `block_candidate.target` (cantidad de ceros hex iniciales). Devuelve nonce y hash."""
+        """Busca un nonce que haga que el hash del bloque cumpla la dificultad
+        `block_candidate.target` (cantidad de ceros hex iniciales). No garantiza el nonce
+        mínimo; el orden de búsqueda es un detalle de la implementación. Devuelve nonce y hash."""
         ...
 
     @abstractmethod
