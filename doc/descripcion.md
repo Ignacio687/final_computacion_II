@@ -16,7 +16,7 @@ No hay “un” servidor central: la red es descentralizada; cada nodo es par de
 
 ## Qué hace cada parte (resumen)
 
-- **Nodo**: Mantiene blockchain y mempool en memoria y en **SQLite**. Escucha en dos puertos: uno para **TCP** (protocolo entre nodos) y otro para **HTTP** (consultas y envío de transacciones). Valida transacciones y bloques (firmas, integridad, reglas de negocio). **Propaga** transacciones y bloques a sus peers por TCP. Realiza **PoW** (minado) usando un pool de procesos (**ProcessPoolExecutor**) desde asyncio con `run_in_executor`; para tareas como verificación pesada de cadenas se usan **cola y workers en hilos** (`queue.Queue` + `threading`). Persiste cada bloque y transacción aceptada al vuelo. Si recibe una cadena más larga y válida, reemplaza la local (regla de la cadena más larga).
+- **Nodo**: Mantiene blockchain y mempool en memoria y en **SQLite**. Escucha en dos puertos: uno para **TCP** (protocolo entre nodos) y otro para **HTTP** (consultas y envío de transacciones). Valida transacciones y bloques (firmas, integridad, reglas de negocio). **Propaga** transacciones y bloques a sus peers por TCP. Realiza **PoW** (minado) usando un pool de procesos (**ProcessPoolExecutor**) desde asyncio con `run_in_executor`, con N tareas que buscan el nonce del mismo bloque (partición stride; gana el primero que encuentra un hash válido); para tareas como verificación pesada de cadenas se usan **cola y workers en hilos** (`queue.Queue` + `threading`). Persiste cada bloque y transacción aceptada al vuelo. Si recibe una cadena más larga y válida, reemplaza la local (regla de la cadena más larga).
 - **Billetera**: Cliente por **consola**. Por HTTP consulta a un nodo (balance, transacciones, estado) y envía transacciones (POST). Para **probar el sistema** sin usuarios reales, la billetera incluye (o se acompaña de) un **generador** que crea usuarios y transacciones aleatorias y las envía al nodo, de modo que los nodos tengan trabajo constante.
 - **Usuario**: Entidad lógica identificada por par de claves (PKI); las transacciones van firmadas. En las pruebas, los “usuarios” son generados aleatoriamente (claves, direcciones, montos).
 
@@ -25,7 +25,7 @@ No hay “un” servidor central: la red es descentralizada; cada nodo es par de
 ## Concurrencia, paralelismo y comunicación asincrónica
 
 - **Asincronismo de I/O**: Cada nodo usa **asyncio** para atender muchas conexiones TCP (otros nodos) y muchas peticiones HTTP (billetera, etc.) a la vez sin bloquear. Un único event loop maneja aceptar conexiones, leer y escribir mensajes.
-- **Paralelismo (PoW)**: El minado es CPU-bound. Se hace en un **ProcessPoolExecutor**; el proceso principal (asyncio) envía el trabajo con `run_in_executor` y recibe el resultado sin bloquear el loop.
+- **Paralelismo (PoW)**: El minado es CPU-bound. Se hace en un **ProcessPoolExecutor**; el proceso principal (asyncio) envía N tareas con `run_in_executor` sobre el mismo bloque, cada una prueba los nonces de su partición stride (`i, i+N, i+2N, …`), el primero que encuentra un hash válido gana y las demás se detienen, sin bloquear el loop.
 - **Threading y cola de tareas**: Para tareas como verificación de cadenas largas se usan **queue.Queue** y **workers** en hilos (`threading`): el proceso principal encola tareas, los workers las procesan y devuelven resultados por otra cola; el resultado se integra en el flujo asyncio vía un thread que notifica al loop.
 - **Sincronización**: Donde se comparta estado (mempool, blockchain en memoria) entre tareas asyncio o entre procesos, se usan **locks** o estructuras thread-safe para evitar condiciones de carrera.
 - **Concurrencia de clientes**: Tanto las conexiones TCP entre nodos como las HTTP se atienden de forma concurrente en el mismo nodo gracias a asyncio (y, en HTTP, un servidor que delegue en asyncio o hilos según se implemente).
@@ -52,7 +52,7 @@ No hay “un” servidor central: la red es descentralizada; cada nodo es par de
 
 ## Parseo por línea de comando
 
-Se usa **argparse** desde el inicio. Argumentos del nodo: puerto TCP, puerto HTTP, lista de peers (opcional para descubrimiento automático a futuro), ruta de BD SQLite, dificultad del PoW, cantidad de workers del pool de procesos. Argumentos de la billetera: URL del nodo, modo “generador” de transacciones de prueba.
+Se usa **argparse** desde el inicio. Argumentos del nodo: puerto TCP, puerto HTTP, lista de peers (opcional para descubrimiento automático a futuro), ruta de BD SQLite, dificultad del PoW, cantidad de workers del pool de procesos, que son también las N tareas que buscan el nonce del mismo bloque. Argumentos de la billetera: URL del nodo, modo “generador” de transacciones de prueba.
 
 ---
 

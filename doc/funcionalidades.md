@@ -23,7 +23,7 @@ Listado de responsabilidades y acciones de cada componente. Los diagramas de cla
   - **POST** transacción: recibir transacción firmada, validar, añadir a mempool, persistir, propagar por TCP a peers.
 
 - **Minar (PoW)**
-  - Cuando se alcance un número de transacciones en mempool o un intervalo de tiempo configurado: armar bloque candidato (transacciones del mempool + recompensa de minado), enviar trabajo al **ProcessPoolExecutor** vía `run_in_executor`, recibir nonce/hash cuando termine.
+  - Cuando se alcance un número de transacciones en mempool o un intervalo de tiempo configurado: armar bloque candidato (transacciones del mempool + recompensa de minado), enviar **N tareas** (N = `--pow-workers`) al **ProcessPoolExecutor** vía `run_in_executor` sobre el mismo candidato (stride de nonces), aceptar el primer `(nonce, hash)` válido y avisar a las demás tareas por `multiprocessing.Event`. Si al volver del PoW el tope de la cadena cambió (bloque de un peer), el candidato se descarta.
   - Firmar/armar mensaje **NEW_BLOCK** y enviarlo por TCP a todos los peers.
   - Añadir bloque a la cadena local, actualizar mempool, persistir.
 
@@ -90,7 +90,7 @@ Listado de responsabilidades y acciones de cada componente. Los diagramas de cla
 
 | Componente        | Funcionalidad principal |
 |-------------------|--------------------------|
-| **Nodo**          | Mantener blockchain y mempool; validar y propagar tx/bloques; minar con ProcessPoolExecutor; verificación de cadena con queue.Queue y worker threads; exponer TCP (nodos) y HTTP (billetera); persistir en SQLite; argparse. |
+| **Nodo**          | Mantener blockchain y mempool; validar y propagar tx/bloques; minar con ProcessPoolExecutor (N tareas, stride); verificación de cadena con queue.Queue y worker threads; exponer TCP (nodos) y HTTP (billetera); persistir en SQLite; argparse. |
 | **Billetera**     | Cliente HTTP; consola para consultas y envío de tx; modo generador de tx de prueba (usuarios y tx aleatorios). |
 | **Usuario**       | Entidad lógica (PKI); firmar transacciones; en pruebas, instanciado por el generador. |
 | **Gen. génesis**  | A partir de la semilla compartida (parámetro de despliegue), construir el bloque génesis de forma determinista en cada nodo. |
