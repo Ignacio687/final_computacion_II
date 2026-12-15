@@ -8,6 +8,9 @@ from typing import List, Optional
 
 from main.application.interfaces.chain_verifier import IChainVerifier
 from main.domain.models.block import Block
+from main.infrastructure.logging.node_logger import get_logger
+
+logger = get_logger("validation")
 
 _SENTINEL = object()
 
@@ -84,7 +87,12 @@ class ChainVerificationDispatcher:
                 continue
             try:
                 result = self._chain_verifier.verify_chain(task.blocks)
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "chain_verify: excepción en verificación categoría=validación motivo=%s",
+                    exc,
+                    exc_info=True,
+                )
                 result = False
             if not task.future.done():
                 task.loop.call_soon_threadsafe(task.future.set_result, result)

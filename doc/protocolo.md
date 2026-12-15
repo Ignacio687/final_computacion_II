@@ -386,9 +386,12 @@ CREATE INDEX IF NOT EXISTS idx_tx_block    ON transactions(block_id);
 Reglas:
 - `append_block(block)` inserta la fila en `blocks` y todas sus tx en `transactions`
   (con `position` según el orden del bloque), y borra del `mempool` las tx ya confirmadas.
-- `replace_chain(blocks)` reemplaza atómicamente (en una transacción SQL) el contenido de
-  `blocks` y `transactions`; el mempool se reconcilia (las tx que quedaron fuera de la
-  nueva cadena y siguen siendo válidas vuelven/permanecen en mempool).
+- `replace_chain(blocks)` reemplaza el contenido de `blocks` y `transactions` en una
+  primera transacción SQL (borrado + inserción de la cadena nueva y purge del mempool de
+  ids ya confirmados). Fuera de ese lock se aplica el filtro de reinserción (`validate`);
+  las txs huérfanas que siguen siendo válidas se insertan en `mempool` en una segunda
+  transacción. El resultado observable bajo el `chain_lock` de aplicación sigue siendo
+  atómico respecto de otras corrutinas del nodo.
 - `get_balance` / `get_transactions_*` se calculan **solo** sobre `transactions`
   (confirmadas), nunca sobre `mempool` (ver §7).
 - `exists_in_mempool_or_chain(id)` consulta ambas tablas `mempool` y `transactions`.
