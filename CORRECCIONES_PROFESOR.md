@@ -126,4 +126,4 @@ API HTTP pública: sin cambio de contrato (`POST /tx` sigue respondiendo 400 ant
 - Investigaciones de ese flujo: mapa del repo, sincronización (riesgos 1–7), manejo de errores, IPv6 / `dual_stack`.
 - Docs versionadas del proyecto citadas en esas auditorías (`TODO.md`, `doc/protocolo.md`, etc.).
 
-No se usan como estado del sistema las guías locales excluidas de git (`GUIA_PRESENTACION.md`, `PLAN_IMPLEMENTACION.md`, etc.).
+Las guías locales de orquestación/presentación (si existían en disco) no formaban parte del remoto y fueron eliminadas.
