@@ -69,7 +69,8 @@ Convenciones de fixtures para tests:
   `get_height` consistentes.
 - `get_balance` calcula sobre confirmadas (coinbase/GENESIS suman; envíos restan).
 - `exists_in_mempool_or_chain` detecta en ambas tablas.
-- `replace_chain` reemplaza atómicamente.
+- `replace_chain` reemplaza la cadena y reconcilia el mempool (dos fases SQL: cadena/purge
+  y luego reinserción filtrada; sin deadlock al llamar a `validate`).
 
 ---
 

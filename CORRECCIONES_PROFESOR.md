@@ -87,11 +87,11 @@ Orquestador (resumen):
 
 Spec: **APROBADO** (2026-12-14).
 
-## 7. Qué se corrigió (comportamiento acordado)
+## 7. Qué se corrigió (implementado)
 
-Primera redacción: describe el **comportamiento esperado post-corrección** según el spec aprobado. No afirma commits concretos de otras partes.
+Comportamiento **implementado** en la rama `flujo/correcciones-profesor` (integrado a `dev` tras el cierre del flujo).
 
-| RF / CA | Comportamiento esperado |
+| RF / CA | Comportamiento implementado |
 |---------|-------------------------|
 | RF-01 / CA-01 | Un `replace_chain` con filtro de validación y al menos una tx de usuario huérfana válida termina **sin deadlock**; esa tx puede reinsertarse en el mempool si sigue válida. |
 | RF-02 / CA-02 | Ante `ValueError` de decode del sobre TCP (entrante o saliente), log ≥ INFO con peer (host:puerto y/o `node_id`) y motivo, con `categoría=protocolo`. Entrante: se cierra la conexión. Saliente: no sigue leyendo frames de ese intento (el mantenimiento puede reconectar como hoy). |
