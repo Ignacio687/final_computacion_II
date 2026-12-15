@@ -43,7 +43,11 @@ No se usa TLS ni keepalive TCP: las reconexiones usan un delay fijo configurable
 ## Concurrencia en el nodo
 
 1. **asyncio** (proceso principal): acepta TCP/HTTP, propaga mensajes, coordina minado.
-2. **ProcessPoolExecutor**: PoW fuera del event loop (`run_in_executor`).
+2. **ProcessPoolExecutor**: PoW fuera del event loop (`run_in_executor`). Con
+   `--pow-workers = N` se lanzan N tareas sobre el mismo candidato (stride de nonces) y un
+   `multiprocessing.Event` detiene a las restantes cuando una gana. Motivo: más workers →
+   más hashrate del nodo (misma dificultad de red), sin cambiar el protocolo (vale cualquier
+   nonce válido; `verify` no cambia).
 3. **threading + queue.Queue** (`ChainVerificationDispatcher`): verificación pesada de cadenas
    sin bloquear el loop; el resultado se integra de forma thread-safe.
 

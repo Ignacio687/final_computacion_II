@@ -34,7 +34,7 @@ Subcomandos del nodo HashCoin
 Parámetros expuestos en ``node start`` (cátedra: PoW, núcleos, mempool):
   --node-id, --bind-host, --tcp-port, --http-port, --peers
   --difficulty          ceros hex iniciales del hash (target PoW)
-  --pow-workers         procesos del ProcessPoolExecutor para minado
+  --pow-workers         N tareas del ProcessPoolExecutor que buscan el nonce del mismo bloque (stride)
   --min-tx-per-block    mínimo de transacciones para armar un bloque
   --block-interval-seconds
   --mining-reward
@@ -78,8 +78,10 @@ One-shot recomendado (todos con --bind-host auto, peers mixtos 127.0.0.1 / [::1]
   ./scripts/demo_local.sh --reset      # limpia ./data/node{1..5} y luego start
   ./scripts/demo_local.sh stop         # detiene PIDs de ./data/demo-local/demo.pid
 
-Ritmo orientativo de la demo: difficulty alta (~15–20s de PoW en red) y generador
-alimentando el mempool para ver bloques con varias txs (no son valores exactos).
+Ritmo orientativo de la demo: difficulty alta y generador alimentando el mempool para
+ver bloques con varias txs. El ritmo depende del mempool, del intervalo de bloque y de
+--pow-workers por nodo (workers heterogéneos: más workers y núcleos, más hashrate; no hay
+valores exactos).
 
 Mapa de peers (misma aridad que docker-compose; mezcla de familia por arista):
   node1  tcp=8001 http=9081 peers=127.0.0.1:8002,[::1]:8003
@@ -287,7 +289,7 @@ def _add_node_start_parser(sub: argparse.ArgumentParser) -> None:
         "--pow-workers",
         type=int,
         default=max(1, (os.cpu_count() or 2) // 2),
-        help="procesos del pool de minado (default: mitad de CPUs)",
+        help="N tareas del pool que buscan el nonce del mismo bloque, en stride (default: mitad de CPUs)",
     )
     sub.add_argument(
         "--min-tx-per-block",

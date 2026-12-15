@@ -8,8 +8,10 @@
 #
 # Timeout de salud HTTP (9081–9085): 60s.
 #
-# Ritmo orientativo (no exacto): bloques cada ~15–25s (difficulty 6 + interval)
-# y el generador alimenta el mempool para ver bloques con varias txs de usuario.
+# Ritmo orientativo (no exacto): difficulty 6 común a toda la red y workers de PoW
+# heterogéneos por nodo (4/1/2/1/2); el tiempo por bloque depende de los workers,
+# de las CPUs libres y del interval. El generador alimenta el mempool para ver
+# bloques con varias txs de usuario.
 
 set -euo pipefail
 
@@ -26,10 +28,13 @@ WAIT_TIMEOUT_SECS=60
 PYTHON="${PYTHON:-python3}"
 
 # Parámetros de demo (aproximados; el PoW real varía con la suerte y la CPU).
-# Nota: cada nodo solo corre 1 mine() a la vez (el pool no parte el espacio de
-# nonces), así que difficulty 7 ronda ~1 min en red. difficulty 6 + interval
-# ~20s deja bloques cada ~15–25s con el mempool alimentado por el generador.
+# Con --pow-workers N, cada nodo lanza N tareas que recorren el mismo bloque con
+# stride sobre el espacio de nonces. La difficulty es única para toda la red (6):
+# ~16,7 M hashes esperados, ~18 s a ~0,94 M hash/s con 1 worker y ~4,5 s con 4 si
+# hay CPUs libres (aproximado; depende del host y de la suerte del PoW).
+# Workers por nodo (node1..node5): 4/1/2/1/2.
 DIFFICULTY=6
+NODE_WORKERS=(4 1 2 1 2)
 MIN_TX_PER_BLOCK=12
 BLOCK_INTERVAL_SECONDS=20
 GENESIS_PREFUND_ACCOUNTS=8
@@ -44,6 +49,7 @@ Uso:
   ./scripts/demo_local.sh stop         # detiene nodos y generador (PIDs en demo.pid)
 
 Todos los nodos usan --bind-host auto. Mezcla IPv4/IPv6 solo en --peers y curls.
+Difficulty común (6) y --pow-workers heterogéneos por nodo (4/1/2/1/2).
 Timeout de wait HTTP (9081–9085): 60s.
 
 La demo levanta siempre la billetera en modo --generator para alimentar el mempool.
@@ -226,11 +232,11 @@ start_all() {
   : >"$PIDFILE"
 
   # Mapa peers (B-04): misma aridad que compose; mezcla 127.0.0.1 / [::1]
-  start_node node1 8001 9081 "127.0.0.1:8002,[::1]:8003" 2
-  start_node node2 8002 9082 "[::1]:8001,127.0.0.1:8004" 2
-  start_node node3 8003 9083 "127.0.0.1:8001,[::1]:8004,127.0.0.1:8005" 2
-  start_node node4 8004 9084 "[::1]:8002,127.0.0.1:8003,[::1]:8005" 2
-  start_node node5 8005 9085 "[::1]:8003,127.0.0.1:8004" 2
+  start_node node1 8001 9081 "127.0.0.1:8002,[::1]:8003" "${NODE_WORKERS[0]}"
+  start_node node2 8002 9082 "[::1]:8001,127.0.0.1:8004" "${NODE_WORKERS[1]}"
+  start_node node3 8003 9083 "127.0.0.1:8001,[::1]:8004,127.0.0.1:8005" "${NODE_WORKERS[2]}"
+  start_node node4 8004 9084 "[::1]:8002,127.0.0.1:8003,[::1]:8005" "${NODE_WORKERS[3]}"
+  start_node node5 8005 9085 "[::1]:8003,127.0.0.1:8004" "${NODE_WORKERS[4]}"
 }
 
 run_curls() {
@@ -258,6 +264,10 @@ Logs: ${DEMO_DIR}/nodeN.log y ${WALLET_LOG}.
 
 Parámetros orientativos: difficulty=${DIFFICULTY}, min-tx=${MIN_TX_PER_BLOCK},
 interval=${BLOCK_INTERVAL_SECONDS}s, generador cada ${GENERATOR_INTERVAL_SECONDS}s.
+PoW paralelo (difficulty común, workers por nodo): node1=${NODE_WORKERS[0]} node2=${NODE_WORKERS[1]} node3=${NODE_WORKERS[2]} node4=${NODE_WORKERS[3]} node5=${NODE_WORKERS[4]}.
+
+Ver el minado paralelo (los logs muestran workers=N y worker_residue=i):
+  grep -h "mining:" ${DEMO_DIR}/node*.log
 
 Parar:
   ./scripts/demo_local.sh stop

@@ -1,7 +1,7 @@
 flowchart TD
   A[Mempool alcanza N tx o timeout] --> B[Armar bloque candidato + coinbase]
-  B --> C[ProcessPoolExecutor: PoW]
-  C --> D[Encontrar nonce]
+  B --> C[ProcessPoolExecutor: N tareas sobre el mismo candidato<br/>stride: tarea i prueba i, i+N, i+2N, ...]
+  C --> D[Primer hash válido gana: nonce cualquiera válido<br/>Event: stop a las demás tareas]
   D --> E[Añadir a cadena local, persistir]
   E --> F[broadcast NEW_BLOCK por TCP a peers]
 

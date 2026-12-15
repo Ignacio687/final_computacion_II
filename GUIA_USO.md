@@ -149,7 +149,7 @@ Con `--verbose` o `--log-level INFO` ves en stderr:
 - `tcp: handshake ...` — conexión P2P
 - `tcp: <- peer node2 NEW_TX` — mensaje entrante
 - `propagation: tx aceptada en mempool`
-- `mining: bloque minado block_id=...`
+- `mining: iniciado ... workers=N` y `mining: completado ... worker_residue=i` — al iniciar cada intento se indica cuántos workers participan y, al completar, qué worker halló el nonce (formato orientativo)
 - `http: GET /status -> 200`
 
 ---

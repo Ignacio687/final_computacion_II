@@ -1,4 +1,8 @@
 # Copiar .env.example a .env antes del primer arranque (valores solo de laboratorio).
+#
+# PoW paralelo intra-nodo: difficulty común (5) en toda la red; workers y cpus
+# heterogéneos por nodo (node1=4, node2=1, node3=2, node4=1, node5=1). `cpus` es
+# un techo CFS, no una reserva: por eso los nodos fuertes tienen cpus >= workers.
 services:
   node1:
     build: .
@@ -16,9 +20,9 @@ services:
       - --db-path
       - /data/node1.db
       - --difficulty
-      - "2"
+      - "5"
       - --pow-workers
-      - "2"
+      - "4"
       - --min-tx-per-block
       - "3"
       - --block-interval-seconds
@@ -50,7 +54,7 @@ services:
       timeout: 3s
       retries: 6
       start_period: 15s
-    cpus: "0.50"
+    cpus: "4.0"
     mem_limit: 256m
 
   node2:
@@ -69,7 +73,7 @@ services:
       - --db-path
       - /data/node2.db
       - --difficulty
-      - "2"
+      - "5"
       - --pow-workers
       - "1"
       - --min-tx-per-block
@@ -91,7 +95,7 @@ services:
       - node2-data:/data
     ports:
       - "9082:9082"
-    cpus: "0.35"
+    cpus: "1.0"
     mem_limit: 256m
 
   node3:
@@ -110,7 +114,7 @@ services:
       - --db-path
       - /data/node3.db
       - --difficulty
-      - "2"
+      - "5"
       - --pow-workers
       - "2"
       - --min-tx-per-block
@@ -132,7 +136,7 @@ services:
       - node3-data:/data
     ports:
       - "9083:9083"
-    cpus: "0.40"
+    cpus: "2.0"
     mem_limit: 256m
 
   node4:
@@ -151,7 +155,7 @@ services:
       - --db-path
       - /data/node4.db
       - --difficulty
-      - "2"
+      - "5"
       - --pow-workers
       - "1"
       - --min-tx-per-block
@@ -173,7 +177,7 @@ services:
       - node4-data:/data
     ports:
       - "9084:9084"
-    cpus: "0.30"
+    cpus: "0.50"
     mem_limit: 256m
 
   node5:
@@ -192,9 +196,9 @@ services:
       - --db-path
       - /data/node5.db
       - --difficulty
-      - "2"
+      - "5"
       - --pow-workers
-      - "2"
+      - "1"
       - --min-tx-per-block
       - "3"
       - --block-interval-seconds
