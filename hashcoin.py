@@ -34,7 +34,7 @@ Subcomandos del nodo HashCoin
 Parámetros expuestos en ``node start`` (cátedra: PoW, núcleos, mempool):
   --node-id, --bind-host, --tcp-port, --http-port, --peers
   --difficulty          ceros hex iniciales del hash (target PoW)
-  --pow-workers         procesos del ProcessPoolExecutor para minado
+  --pow-workers         N tareas del ProcessPoolExecutor que buscan el nonce del mismo bloque (stride)
   --min-tx-per-block    mínimo de transacciones para armar un bloque
   --block-interval-seconds
   --mining-reward
@@ -70,24 +70,30 @@ o correr el generador de tráfico de prueba.
 """
 
 NETWORK_HELP = """\
-Red local de demo (5 nodos, IPv4+IPv6)
-=====================================
+Red local de demo (5 nodos + generador, IPv4+IPv6)
+=================================================
 
 One-shot recomendado (todos con --bind-host auto, peers mixtos 127.0.0.1 / [::1]):
-  ./scripts/demo_local.sh              # start + wait HTTP 9081–9085 (timeout 60s) + curls
+  ./scripts/demo_local.sh              # nodos + wallet --generator + curls
   ./scripts/demo_local.sh --reset      # limpia ./data/node{1..5} y luego start
-  ./scripts/demo_local.sh stop         # detiene los PIDs de ./data/demo-local/demo.pid
+  ./scripts/demo_local.sh stop         # detiene PIDs de ./data/demo-local/demo.pid
+
+Ritmo orientativo de la demo: difficulty alta y generador alimentando el mempool para
+ver bloques con varias txs. El ritmo depende del mempool, del intervalo de bloque y de
+--pow-workers por nodo (workers heterogéneos: más workers y núcleos, más hashrate; no hay
+valores exactos).
 
 Mapa de peers (misma aridad que docker-compose; mezcla de familia por arista):
-  node1  tcp=8001 http=9081 workers=2  peers=127.0.0.1:8002,[::1]:8003
-  node2  tcp=8002 http=9082 workers=1  peers=[::1]:8001,127.0.0.1:8004
-  node3  tcp=8003 http=9083 workers=2  peers=127.0.0.1:8001,[::1]:8004,127.0.0.1:8005
-  node4  tcp=8004 http=9084 workers=1  peers=[::1]:8002,127.0.0.1:8003,[::1]:8005
-  node5  tcp=8005 http=9085 workers=2  peers=[::1]:8003,127.0.0.1:8004
+  node1  tcp=8001 http=9081 peers=127.0.0.1:8002,[::1]:8003
+  node2  tcp=8002 http=9082 peers=[::1]:8001,127.0.0.1:8004
+  node3  tcp=8003 http=9083 peers=127.0.0.1:8001,[::1]:8004,127.0.0.1:8005
+  node4  tcp=8004 http=9084 peers=[::1]:8002,127.0.0.1:8003,[::1]:8005
+  node5  tcp=8005 http=9085 peers=[::1]:8003,127.0.0.1:8004
 
 Chequeos tras el wait:
   curl -sS http://127.0.0.1:9081/status
   curl -sS http://[::1]:9081/status
+  tail -f ./data/demo-local/wallet-gen.log
 
 Mini-ejemplo manual (2 nodos):
   python hashcoin.py node start --node-id node1 --tcp-port 8001 --http-port 9081
@@ -283,7 +289,7 @@ def _add_node_start_parser(sub: argparse.ArgumentParser) -> None:
         "--pow-workers",
         type=int,
         default=max(1, (os.cpu_count() or 2) // 2),
-        help="procesos del pool de minado (default: mitad de CPUs)",
+        help="N tareas del pool que buscan el nonce del mismo bloque, en stride (default: mitad de CPUs)",
     )
     sub.add_argument(
         "--min-tx-per-block",

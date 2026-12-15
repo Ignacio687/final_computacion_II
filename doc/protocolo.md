@@ -153,8 +153,19 @@ hash = sha256(hasheable.encode("utf-8")).hexdigest()
 
 ### 5.2 PoW
 
-`hash` debe empezar con `target` caracteres `"0"`. Minar = buscar el `nonce` mínimo que lo
-cumpla (resto de campos fijos).
+`hash` debe empezar con `target` caracteres `"0"`. Minar = encontrar **un** `nonce` entero ≥ 0
+que lo cumpla (resto de campos fijos: `index`, `last_hash`, `timestamp`, `target` y
+transacciones no cambian durante toda la búsqueda).
+
+**No se exige el nonce mínimo**: para un mismo candidato pueden existir varios nonces válidos, y
+distintos nodos (o distintas estrategias de búsqueda) pueden producir nonces distintos. La
+validez (§5.3) depende solo de recalcular el hash y comprobar el prefijo.
+
+> Nota informativa (no normativa). Implementación de referencia: con `N = --pow-workers > 1`,
+> las N tareas del `ProcessPoolExecutor` buscan el nonce del **mismo** candidato en partición
+> **stride** (la tarea `i` prueba `i, i+N, i+2N, …`); gana el primer hash válido y un
+> `multiprocessing.Event` de parada avisa a las demás. Con `N = 1` la búsqueda es secuencial.
+> Ninguna de las dos garantiza el nonce mínimo.
 
 ### 5.3 Validez de un bloque
 
@@ -386,9 +397,12 @@ CREATE INDEX IF NOT EXISTS idx_tx_block    ON transactions(block_id);
 Reglas:
 - `append_block(block)` inserta la fila en `blocks` y todas sus tx en `transactions`
   (con `position` según el orden del bloque), y borra del `mempool` las tx ya confirmadas.
-- `replace_chain(blocks)` reemplaza atómicamente (en una transacción SQL) el contenido de
-  `blocks` y `transactions`; el mempool se reconcilia (las tx que quedaron fuera de la
-  nueva cadena y siguen siendo válidas vuelven/permanecen en mempool).
+- `replace_chain(blocks)` reemplaza el contenido de `blocks` y `transactions` en una
+  primera transacción SQL (borrado + inserción de la cadena nueva y purge del mempool de
+  ids ya confirmados). Fuera de ese lock se aplica el filtro de reinserción (`validate`);
+  las txs huérfanas que siguen siendo válidas se insertan en `mempool` en una segunda
+  transacción. El resultado observable bajo el `chain_lock` de aplicación sigue siendo
+  atómico respecto de otras corrutinas del nodo.
 - `get_balance` / `get_transactions_*` se calculan **solo** sobre `transactions`
   (confirmadas), nunca sobre `mempool` (ver §7).
 - `exists_in_mempool_or_chain(id)` consulta ambas tablas `mempool` y `transactions`.

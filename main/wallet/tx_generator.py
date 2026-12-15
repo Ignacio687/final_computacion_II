@@ -35,6 +35,10 @@ class TransactionGenerator:
         self._genesis_seed = genesis_seed
         self._users = users
         self._interval_seconds = interval_seconds
+        # Reserva local de fondos en mempool: get_balance solo ve confirmadas, y con
+        # PoW lento el generador se pisaba solo (doble gasto no confirmado).
+        self._reserved: dict[str, int] = {}
+        self._last_confirmed: dict[str, int] = {}
 
     def run(self) -> int:
         """Bucle de generación hasta interrupción. Devuelve el código de salida."""
@@ -50,7 +54,8 @@ class TransactionGenerator:
 
         print(
             f"Generador iniciado: {len(genesis_accounts)} cuentas génesis, "
-            f"intervalo={self._interval_seconds}s"
+            f"intervalo={self._interval_seconds}s",
+            flush=True,
         )
 
         try:
@@ -58,36 +63,53 @@ class TransactionGenerator:
                 self._send_one_transaction(genesis_accounts, extra_accounts)
                 time.sleep(self._interval_seconds)
         except KeyboardInterrupt:
-            print()
+            print(flush=True)
             return 0
+
+    def _available_balance(self, account_id: str) -> int:
+        confirmed = self._client.get_balance(account_id)
+        last = self._last_confirmed.get(account_id, confirmed)
+        if confirmed < last:
+            # Salida confirmada en cadena: liberar reserva equivalente.
+            spent = last - confirmed
+            self._reserved[account_id] = max(
+                0, self._reserved.get(account_id, 0) - spent
+            )
+        self._last_confirmed[account_id] = confirmed
+        return confirmed - self._reserved.get(account_id, 0)
 
     def _send_one_transaction(self, genesis_accounts, extra_accounts) -> None:
         all_accounts = genesis_accounts + extra_accounts
         senders: list[tuple[object, int]] = []
         for account in all_accounts:
-            balance = self._client.get_balance(account.id)
-            if balance > 0:
-                senders.append((account, balance))
+            available = self._available_balance(account.id)
+            if available > 0:
+                senders.append((account, available))
 
         if not senders:
-            print("Sin emisores con saldo; esperando...")
+            print("Sin emisores con saldo; esperando...", flush=True)
             return
 
-        sender, balance = random.choice(senders)
+        sender, available = random.choice(senders)
 
-        if len(all_accounts) < 2 or random.random() < 0.3:
+        # Limitar cuentas extra para no saturar GET /balance en demos largas.
+        if len(all_accounts) < 2 or (
+            len(extra_accounts) < max(8, self._users) and random.random() < 0.2
+        ):
             receiver = self._key_store.create_account()
             extra_accounts.append(receiver)
         else:
             candidates = [acc for acc in all_accounts if acc.id != sender.id]
             receiver = random.choice(candidates)
 
-        amount = random.randint(1, balance)
+        amount = random.randint(1, available)
         tx = build_signed_transaction(sender, receiver.id, amount)
         if self._client.submit_transaction(tx):
+            self._reserved[sender.id] = self._reserved.get(sender.id, 0) + amount
             print(
                 f"tx enviada: {tx.id[:12]}... "
-                f"{sender.id[:12]}... -> {receiver.id[:12]}... amount={amount}"
+                f"{sender.id[:12]}... -> {receiver.id[:12]}... amount={amount}",
+                flush=True,
             )
         else:
-            print("El nodo rechazó la transacción generada")
+            print("El nodo rechazó la transacción generada", flush=True)

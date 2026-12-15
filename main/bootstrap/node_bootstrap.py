@@ -2,7 +2,9 @@
 
 import asyncio
 import base64
+import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
+from multiprocessing.synchronize import Event as StopEvent
 
 from main.config.node_config import NodeConfig
 from main.infrastructure.logging.node_logger import (
@@ -16,7 +18,10 @@ from main.infrastructure.crypto.signer import CryptographySigner
 from main.infrastructure.crypto.verifier import CryptographyVerifier
 from main.infrastructure.genesis.seed_genesis_provider import SeedGenesisProvider
 from main.infrastructure.http.http_server import HTTPServer
-from main.infrastructure.mining.proof_of_work import SHA256ProofOfWork
+from main.infrastructure.mining.proof_of_work import (
+    SHA256ProofOfWork,
+    init_pow_worker,
+)
 from main.infrastructure.persistence.sqlite.blockchain_repository import (
     SQLiteBlockchainRepository,
 )
@@ -37,6 +42,22 @@ from main.service.node_service import NodeService
 from main.service.propagation_service import PropagationService
 from main.service.transaction_submit_service import TransactionSubmitService
 from main.service.wallet_query_service import WalletQueryService
+
+
+def build_pow_pool(pow_workers: int) -> tuple[ProcessPoolExecutor, StopEvent]:
+    """Crea el pool de PoW y el Event de stop que ven sus procesos hijo.
+
+    El Event llega a los hijos solo por `initializer`/`initargs` (no es picklable
+    como argumento de `submit`) y comparte contexto con el pool."""
+    ctx = multiprocessing.get_context()
+    stop_event = ctx.Event()
+    pool = ProcessPoolExecutor(
+        max_workers=pow_workers,
+        mp_context=ctx,
+        initializer=init_pow_worker,
+        initargs=(stop_event,),
+    )
+    return pool, stop_event
 
 
 async def create_and_run_node(config: NodeConfig) -> None:
@@ -75,7 +96,7 @@ async def create_and_run_node(config: NodeConfig) -> None:
     )
     chain_verifier = DefaultChainVerifier(block_validator, genesis_provider)
     chain_dispatcher = ChainVerificationDispatcher(chain_verifier, workers=1)
-    pool = ProcessPoolExecutor(max_workers=config.pow_workers)
+    pool, stop_event = build_pow_pool(config.pow_workers)
     chain_lock = asyncio.Lock()
 
     message_sender = TCPMessageSender(
@@ -119,6 +140,8 @@ async def create_and_run_node(config: NodeConfig) -> None:
         config.mining_reward,
         config.mining_address,
         chain_lock,
+        pow_workers=config.pow_workers,
+        stop_event=stop_event,
     )
     wallet_query_service = WalletQueryService(
         transaction_repository,
@@ -157,5 +180,6 @@ async def create_and_run_node(config: NodeConfig) -> None:
         pass
     finally:
         await node_service.stop()
+        stop_event.set()
         pool.shutdown(wait=True, cancel_futures=True)
         reset_node_log_context(log_ctx)

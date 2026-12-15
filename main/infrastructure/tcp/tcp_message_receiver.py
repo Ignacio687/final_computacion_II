@@ -176,7 +176,15 @@ class TCPMessageReceiver(IMessageReceiver):
                             peer_node_id,
                             exc_info=True,
                         )
-        except (asyncio.IncompleteReadError, ConnectionResetError, ValueError) as exc:
+        except ValueError as exc:
+            logger.info(
+                "tcp: sobre inválido categoría=protocolo peer=%s:%s node_id=%s motivo=%s",
+                peer_host,
+                peer_port,
+                peer_node_id if peer_node_id is not None else "?",
+                exc,
+            )
+        except (asyncio.IncompleteReadError, ConnectionResetError) as exc:
             logger.debug(
                 "tcp: conexión entrante cerrada %s:%s: %s",
                 peer_host,

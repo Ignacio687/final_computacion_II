@@ -1,18 +1,27 @@
 """Tests 1.9: repositorios SQLite (doc/protocolo.md §7, §11)."""
 
+import hashlib
+import threading
 from datetime import datetime, timezone
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from main.domain.models.block import Block
 from main.domain.models.transaction import Transaction
+from main.infrastructure.crypto.verifier import CryptographyVerifier
 from main.infrastructure.persistence.sqlite.blockchain_repository import SQLiteBlockchainRepository
 from main.infrastructure.persistence.sqlite.transaction_repository import SQLiteTransactionRepository
 from main.infrastructure.serialization.canonical import (
     block_hash,
     coinbase_id,
+    derive_sender_id,
     genesis_tx_id,
+    transaction_firmable_bytes,
+    transaction_id,
 )
+from main.infrastructure.validation.transaction_validator import DefaultTransactionValidator
 
 
 @pytest.fixture
@@ -247,3 +256,141 @@ def test_replace_chain_is_atomic(blockchain_repo, transaction_repo):
     assert mempool[0].id == "spend-tx"
     assert transaction_repo.get_balance(addr_a) == 1000
     assert transaction_repo.get_balance(addr_b) == 1000
+
+
+def _prefund_keypair(seed: str = "sqlite-reorg-seed", index: int = 0):
+    priv_seed = hashlib.sha256(f"{seed}|prefund|{index}".encode()).digest()
+    private_key = Ed25519PrivateKey.from_private_bytes(priv_seed)
+    public_key_der = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    sender_id = derive_sender_id(public_key_der)
+    return private_key, public_key_der, sender_id
+
+
+def _funded_genesis(sender_id: str, amount: int = 1000) -> Block:
+    txs = [
+        Transaction(
+            id=genesis_tx_id(0, sender_id, amount),
+            sender_id="GENESIS",
+            receiver_id=sender_id,
+            amount=amount,
+            signature=b"",
+            public_key=b"",
+        )
+    ]
+    timestamp = 0.0
+    block_hash_value = block_hash("0" * 64, timestamp, 0, 0, [tx.id for tx in txs])
+    return Block(
+        id=0,
+        last_hash="0" * 64,
+        hash=block_hash_value,
+        timestamp=datetime.fromtimestamp(timestamp, tz=timezone.utc),
+        target=0,
+        nonce=0,
+        transactions=txs,
+    )
+
+
+def _real_signed_tx(
+    private_key: Ed25519PrivateKey,
+    public_key_der: bytes,
+    sender_id: str,
+    receiver_id: str,
+    amount: int,
+) -> Transaction:
+    firmable = transaction_firmable_bytes(sender_id, receiver_id, amount)
+    signature = private_key.sign(firmable)
+    return Transaction(
+        id=transaction_id(firmable, signature),
+        sender_id=sender_id,
+        receiver_id=receiver_id,
+        amount=amount,
+        signature=signature,
+        public_key=public_key_der,
+    )
+
+
+def test_replace_chain_with_validate_filter_avoids_deadlock_and_reinserts(
+    blockchain_repo, transaction_repo
+):
+    private_key, public_key_der, sender_id = _prefund_keypair()
+    receiver_id = "r" * 64
+    miner = "m" * 64
+    genesis = _funded_genesis(sender_id)
+    blockchain_repo.append_block(genesis)
+
+    spend = _real_signed_tx(private_key, public_key_der, sender_id, receiver_id, 200)
+    block1 = _mined_block(1, genesis.hash, miner, 50, [spend], 1.0)
+    blockchain_repo.append_block(block1)
+    assert transaction_repo.get_mempool() == []
+    assert transaction_repo.get_balance(sender_id) == 800
+
+    alt_block1 = _mined_block(1, genesis.hash, miner, 50, [], 2.0, nonce=1)
+    validator = DefaultTransactionValidator(CryptographyVerifier(), transaction_repo)
+
+    finished = threading.Event()
+    error: list[BaseException] = []
+
+    def _run_replace() -> None:
+        try:
+            blockchain_repo.replace_chain(
+                [genesis, alt_block1],
+                tx_reinsert_filter=validator.validate,
+            )
+        except BaseException as exc:  # noqa: BLE001 — capture for assertion
+            error.append(exc)
+        finally:
+            finished.set()
+
+    worker = threading.Thread(target=_run_replace)
+    worker.start()
+    worker.join(2.0)
+
+    assert worker.is_alive() is False
+    assert finished.is_set()
+    assert error == []
+
+    chain = blockchain_repo.get_chain()
+    assert len(chain) == 2
+    assert chain[1].hash == alt_block1.hash
+    mempool = transaction_repo.get_mempool()
+    assert len(mempool) == 1
+    assert mempool[0].id == spend.id
+    assert transaction_repo.get_balance(sender_id) == 1000
+    assert transaction_repo.get_balance(receiver_id) == 0
+
+
+def test_replace_chain_skips_invalid_orphan_after_reorg(
+    blockchain_repo, transaction_repo
+):
+    private_key, public_key_der, sender_id = _prefund_keypair(index=1)
+    receiver_id = "s" * 64
+    other_receiver = "t" * 64
+    miner = "m" * 64
+    genesis = _funded_genesis(sender_id, amount=1000)
+    blockchain_repo.append_block(genesis)
+
+    orphan_spend = _real_signed_tx(
+        private_key, public_key_der, sender_id, receiver_id, 800
+    )
+    block1 = _mined_block(1, genesis.hash, miner, 50, [orphan_spend], 1.0)
+    blockchain_repo.append_block(block1)
+
+    competing_spend = _real_signed_tx(
+        private_key, public_key_der, sender_id, other_receiver, 1000
+    )
+    alt_block1 = _mined_block(1, genesis.hash, miner, 50, [competing_spend], 2.0, nonce=1)
+    validator = DefaultTransactionValidator(CryptographyVerifier(), transaction_repo)
+
+    blockchain_repo.replace_chain(
+        [genesis, alt_block1],
+        tx_reinsert_filter=validator.validate,
+    )
+
+    mempool = transaction_repo.get_mempool()
+    assert all(tx.id != orphan_spend.id for tx in mempool)
+    assert transaction_repo.get_balance(sender_id) == 0
+    assert transaction_repo.get_balance(other_receiver) == 1000
+    assert transaction_repo.get_balance(receiver_id) == 0

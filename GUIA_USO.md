@@ -149,7 +149,7 @@ Con `--verbose` o `--log-level INFO` ves en stderr:
 - `tcp: handshake ...` — conexión P2P
 - `tcp: <- peer node2 NEW_TX` — mensaje entrante
 - `propagation: tx aceptada en mempool`
-- `mining: bloque minado block_id=...`
+- `mining: iniciado ... workers=N` y `mining: completado ... worker_residue=i` — al iniciar cada intento se indica cuántos workers participan y, al completar, qué worker halló el nonce (formato orientativo)
 - `http: GET /status -> 200`
 
 ---
@@ -168,7 +168,7 @@ Integración (2 nodos en proceso): `tests/test_integration.py`, `tests/test_chai
 ## Red: IPv4 / IPv6
 
 - **`--bind-host auto`** (default): escucha **nativa** con **dos sockets dedicados** por puerto (TCP y HTTP): `AF_INET` (IPv4) + `AF_INET6` con `IPV6_V6ONLY=1` (IPv6). No es un único socket dual-stack con IPv4 mapeado (`::ffff:`).
-- Si en `auto` falla abrir el socket IPv6, el nodo **sigue en IPv4-only** y deja un **warning** en logs.
+- Antes del bind IPv6 se hace un **preflight** con `getaddrinfo` pasivo (`AF_INET6`). Solo si no hay IPv6 usable, o el bind falla por familia/dirección no disponible (`EAFNOSUPPORT` / `EPROTONOSUPPORT` / `EADDRNOTAVAIL`), el nodo **sigue en IPv4-only** con **warning**. Un puerto ocupado (`EADDRINUSE`) o falta de permiso **no** se tratan como “no hay IPv6”: el error se propaga y se cierra el listener IPv4 ya abierto.
 - Binds explícitos (`127.0.0.1`, `::1`, `0.0.0.0`, etc.) usan solo esa familia; un fallo de bind explícito aborta el arranque.
 - Peers en CLI: `host:puerto` o **`[ipv6]:puerto`** (ej. `[::1]:8002`).
 - Conexiones salientes resuelven hostname/IPv4/IPv6 automáticamente.
