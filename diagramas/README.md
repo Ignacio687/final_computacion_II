@@ -31,3 +31,4 @@ O con el MCP Mermaid del proyecto en Cursor (`generate_mermaid_diagram`, `output
 | `GET /accounts`, `total_supply` en `/status` | secuencia-transaccion, clase |
 | Docker Compose IPv4: 5 nodos + wallet generador (demo IPv6 = local) | arquitectura |
 | Tabla `mempool` + `position` en tx | entidad |
+| PoW: N tareas stride + Event (`--pow-workers`) | flujo-bloque, secuencia-bloque |

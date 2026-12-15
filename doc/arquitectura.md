@@ -63,7 +63,7 @@ Dentro de un mismo nodo conviven:
    - No bloquea en cálculos pesados: delega el PoW y otras tareas costosas.
 
 2. **PoW (minado)**  
-   - **ProcessPoolExecutor** y **run_in_executor**: el proceso principal envía “minar este bloque” al pool y recibe el resultado (nonce, hash) de forma asincrónica.
+   - **ProcessPoolExecutor** y **run_in_executor**: el proceso principal envía N tareas (N = `--pow-workers`) al pool con `run_in_executor`, todas sobre el **mismo** bloque candidato y con partición **stride** del espacio de nonces (la tarea i prueba `i, i+N, i+2N, …`). El primer resultado válido (nonce, hash) gana y un `multiprocessing.Event` de parada, compartido con los procesos del pool vía `initializer`, avisa a las restantes; asyncio no se bloquea.
 
 3. **Verificación de cadena y tareas pesadas (threading)**  
    - Para tareas como **verificación de cadenas** se usan **queue.Queue** y **workers** en hilos (`threading`). El proceso principal encola tareas; los workers las procesan y devuelven resultados por otra cola; el resultado se integra en el flujo asyncio vía un thread que notifica al loop.
@@ -78,7 +78,7 @@ Resumen de mecanismos IPC en el nodo:
 
 | Mecanismo              | Uso en el nodo |
 |------------------------|----------------|
-| ProcessPoolExecutor    | PoW (minado) en paralelo. |
+| ProcessPoolExecutor    | PoW (minado): N tareas en paralelo sobre el mismo bloque; `multiprocessing.Event` para parar a las restantes. |
 | queue.Queue + threading | Cola de tareas para workers en hilos (verificación de cadena). |
 | Locks / thread-safe    | Mempool y blockchain en memoria. |
 | asyncio                | Conexiones TCP y HTTP concurrentes. |
@@ -89,5 +89,6 @@ Resumen de mecanismos IPC en el nodo:
 
 - **Servicios**: 4–5 contenedores de nodo + 1 contenedor de billetera.
 - **Nodos**: Misma imagen, distinta configuración por contenedor (puertos, `--peers`, `--difficulty`, número de workers / núcleos asignados). Se pueden limitar núcleos con `cpuset-cpus` o similar para simular nodos con distinta capacidad.
+- **Efecto de `--pow-workers`**: la red usa la misma dificultad y los nodos varían `--pow-workers` y núcleos (`cpus`/`cpuset-cpus`); con menos núcleos que workers el speedup se satura.
 - **Billetera**: Cliente que apunta a uno o más nodos por URL (puerto HTTP).
 - **Red**: Una red Docker común para que los nodos se vean por nombre de servicio o por IP asignada.

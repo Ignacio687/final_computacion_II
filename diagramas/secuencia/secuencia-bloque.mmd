@@ -4,9 +4,10 @@ sequenceDiagram
   participant N2 as Nodo 2
   participant N3 as Nodo 3
   N1->>N1: Armar bloque candidato
-  N1->>Pool: run_in_executor(minar)
-  Pool->>Pool: PoW (nonce)
-  Pool-->>N1: nonce, hash
+  N1->>Pool: run_in_executor x N (mismo candidato)
+  Note over Pool: N tareas: tarea i prueba nonce ≡ i (mod N)
+  Pool-->>N1: primer (nonce, hash) válido
+  N1->>Pool: Event.set (stop a las tareas restantes)
   N1->>N1: Añadir a cadena, persistir
   N1->>N2: NEW_BLOCK (TCP)
   N1->>N3: NEW_BLOCK (TCP)

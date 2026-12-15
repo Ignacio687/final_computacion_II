@@ -153,8 +153,19 @@ hash = sha256(hasheable.encode("utf-8")).hexdigest()
 
 ### 5.2 PoW
 
-`hash` debe empezar con `target` caracteres `"0"`. Minar = buscar el `nonce` mínimo que lo
-cumpla (resto de campos fijos).
+`hash` debe empezar con `target` caracteres `"0"`. Minar = encontrar **un** `nonce` entero ≥ 0
+que lo cumpla (resto de campos fijos: `index`, `last_hash`, `timestamp`, `target` y
+transacciones no cambian durante toda la búsqueda).
+
+**No se exige el nonce mínimo**: para un mismo candidato pueden existir varios nonces válidos, y
+distintos nodos (o distintas estrategias de búsqueda) pueden producir nonces distintos. La
+validez (§5.3) depende solo de recalcular el hash y comprobar el prefijo.
+
+> Nota informativa (no normativa). Implementación de referencia: con `N = --pow-workers > 1`,
+> las N tareas del `ProcessPoolExecutor` buscan el nonce del **mismo** candidato en partición
+> **stride** (la tarea `i` prueba `i, i+N, i+2N, …`); gana el primer hash válido y un
+> `multiprocessing.Event` de parada avisa a las demás. Con `N = 1` la búsqueda es secuencial.
+> Ninguna de las dos garantiza el nonce mínimo.
 
 ### 5.3 Validez de un bloque
 
