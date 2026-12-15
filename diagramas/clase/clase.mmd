@@ -11,19 +11,20 @@ classDiagram
   }
   Block "1" o-- "*" Transaction
 
-  class DualStackNet {
-    <<dual_stack.py>>
+  class dual_stack {
+    <<module dual_stack.py>>
     +start_stream_server()
     +open_tcp_connection()
     +listen_label()
+    +StreamServerBundle
   }
   class TCPMessageSender
   class TCPMessageReceiver
   class HTTPServer
   class MessageCodec
-  TCPMessageSender --> DualStackNet
-  TCPMessageReceiver --> DualStackNet
-  HTTPServer --> DualStackNet
+  TCPMessageSender --> dual_stack
+  TCPMessageReceiver --> dual_stack
+  HTTPServer --> dual_stack
   TCPMessageSender --> MessageCodec
   TCPMessageReceiver --> MessageCodec
 
