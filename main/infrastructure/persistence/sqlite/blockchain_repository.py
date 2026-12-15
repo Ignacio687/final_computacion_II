@@ -172,7 +172,11 @@ class SQLiteBlockchainRepository(IBlockchainRepository):
         *,
         tx_reinsert_filter: Optional[Callable[[Transaction], bool]] = None,
     ) -> None:
+        # Two phases so tx_reinsert_filter (e.g. validate) can take the same
+        # threading.Lock without re-entering while the replace SQLite tx is open.
         new_confirmed_ids = {tx.id for block in blocks for tx in block.transactions}
+        reinsert_candidates: List[Transaction] = []
+
         with self._lock:
             with _connect(self._db_path) as conn:
                 old_tx_rows = conn.execute(
@@ -198,14 +202,28 @@ class SQLiteBlockchainRepository(IBlockchainRepository):
                         list(new_confirmed_ids),
                     )
 
-                next_seq_row = conn.execute("SELECT COALESCE(MAX(seq), -1) + 1 FROM mempool").fetchone()
-                next_seq = next_seq_row[0]
                 for tx_id in unconfirmed_again:
                     if tx_id in mempool_ids:
                         continue
-                    tx = old_tx_by_id[tx_id]
-                    if tx_reinsert_filter is not None and not tx_reinsert_filter(tx):
-                        continue
+                    reinsert_candidates.append(old_tx_by_id[tx_id])
+
+                conn.commit()
+
+        if tx_reinsert_filter is None:
+            survivors = list(reinsert_candidates)
+        else:
+            survivors = [tx for tx in reinsert_candidates if tx_reinsert_filter(tx)]
+
+        if not survivors:
+            return
+
+        with self._lock:
+            with _connect(self._db_path) as conn:
+                next_seq_row = conn.execute(
+                    "SELECT COALESCE(MAX(seq), -1) + 1 FROM mempool"
+                ).fetchone()
+                next_seq = next_seq_row[0]
+                for tx in survivors:
                     tx_dto = transaction_to_dto(tx)
                     try:
                         conn.execute(
@@ -225,7 +243,6 @@ class SQLiteBlockchainRepository(IBlockchainRepository):
                     except sqlite3.IntegrityError:
                         continue
                     next_seq += 1
-
                 conn.commit()
 
     def get_last_block(self) -> Block | None:
