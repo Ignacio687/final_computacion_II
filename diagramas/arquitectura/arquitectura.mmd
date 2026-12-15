@@ -1,14 +1,18 @@
-flowchart LR
+flowchart TB
   subgraph clientes["Clientes HTTP"]
     B[Billetera interactiva]
     G[Generador Compose]
   end
-  subgraph red["Red P2P — listeners nativos IPv4+IPv6 auto"]
-    N1["Nodo1 TCP8001 HTTP9081"]
-    N2["Nodo2 TCP8002 HTTP9082"]
-    N3["Nodo3 TCP8003 HTTP9083"]
-    N4["Nodo4 TCP8004 HTTP9084"]
-    N5["Nodo5 TCP8005 HTTP9085"]
+
+  subgraph red["Red P2P — listeners nativos IPv4+IPv6 en auto"]
+    direction TB
+    Pref["auto: preflight getaddrinfo AF_INET6<br/>sockets dedicados AF_INET + AF_INET6 IPV6_V6ONLY=1"]
+    N1["Nodo1<br/>TCP 8001 / HTTP 9081"]
+    N2["Nodo2<br/>TCP 8002 / HTTP 9082"]
+    N3["Nodo3<br/>TCP 8003 / HTTP 9083"]
+    N4["Nodo4<br/>TCP 8004 / HTTP 9084"]
+    N5["Nodo5<br/>TCP 8005 / HTTP 9085"]
+    Pref --> N1
     N1 <--> N2
     N1 <--> N3
     N2 <--> N4
@@ -16,6 +20,7 @@ flowchart LR
     N3 <--> N5
     N4 <--> N5
   end
+
   G -->|POST /tx| N1
-  B -->|HTTP status accounts balance tx| N1
+  B -->|"HTTP /status /accounts /balance /tx"| N1
   B -.->|fallback| N3
