@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import socket
 from typing import Any, Callable, Coroutine, Sequence
 
@@ -15,6 +16,22 @@ ClientConnectedCb = Callable[
 ]
 
 logger = get_logger("net")
+
+# gaierror codes that mean "no usable IPv6 address for this family" (platform-dependent).
+_GAI_FAMILY_UNAVAILABLE: frozenset[int] = frozenset(
+    code
+    for name in ("EAI_ADDRFAMILY", "EAI_FAMILY", "EAI_NONAME", "EAI_NODATA")
+    if (code := getattr(socket, name, None)) is not None
+)
+
+# Bind/create OSError errno values that mean the IPv6 family/address is unusable.
+_IPV6_FAMILY_UNAVAILABLE_ERRNOS: frozenset[int] = frozenset(
+    {
+        errno.EAFNOSUPPORT,
+        errno.EPROTONOSUPPORT,
+        errno.EADDRNOTAVAIL,
+    }
+)
 
 
 class StreamServerBundle:
@@ -75,11 +92,42 @@ def _make_listening_socket(
     return sock
 
 
+def _is_ipv6_family_unavailable(exc: OSError) -> bool:
+    """True solo si el errno indica familia/dirección IPv6 inutilizable (no EADDRINUSE/etc.)."""
+    return exc.errno is not None and exc.errno in _IPV6_FAMILY_UNAVAILABLE_ERRNOS
+
+
+async def _ipv6_preflight_usable(loop: asyncio.AbstractEventLoop) -> bool:
+    """Preflight pasivo AF_INET6 sin AI_ADDRCONFIG; True si hay sockaddr IPv6 usable."""
+    if not socket.has_ipv6:
+        return False
+    try:
+        results = await loop.getaddrinfo(
+            None,
+            0,
+            family=socket.AF_INET6,
+            type=socket.SOCK_STREAM,
+            proto=socket.IPPROTO_TCP,
+            flags=socket.AI_PASSIVE,
+        )
+    except socket.gaierror as exc:
+        if exc.errno in _GAI_FAMILY_UNAVAILABLE:
+            return False
+        raise
+    return any(entry[0] == socket.AF_INET6 for entry in results)
+
+
+async def _close_servers(servers: Sequence[asyncio.Server]) -> None:
+    for server in servers:
+        server.close()
+        await server.wait_closed()
+
+
 async def _start_native_auto_servers(
     client_connected_cb: ClientConnectedCb,
     port: int,
 ) -> StreamServerBundle:
-    """Binds dedicados AF_INET + AF_INET6(V6ONLY=1); degrada a IPv4-only si falla IPv6."""
+    """Binds AF_INET + AF_INET6(V6ONLY=1); degrada a IPv4 solo si no hay IPv6 usable."""
     v4_sock = _make_listening_socket(socket.AF_INET, ("0.0.0.0", port))
     effective_port = v4_sock.getsockname()[1]
 
@@ -87,18 +135,35 @@ async def _start_native_auto_servers(
         await asyncio.start_server(client_connected_cb, sock=v4_sock)
     ]
 
+    loop = asyncio.get_running_loop()
+    try:
+        ipv6_usable = await _ipv6_preflight_usable(loop)
+    except socket.gaierror:
+        await _close_servers(servers)
+        raise
+
+    if not ipv6_usable:
+        logger.warning(
+            "net: IPv6 no disponible al bindear :::%s; se continúa solo con IPv4 (0.0.0.0)",
+            effective_port,
+        )
+        return StreamServerBundle(servers)
+
     try:
         v6_sock = _make_listening_socket(
             socket.AF_INET6,
             ("::", effective_port),
             v6only=True,
         )
-    except OSError:
-        logger.warning(
-            "net: IPv6 no disponible al bindear :::%s; se continúa solo con IPv4 (0.0.0.0)",
-            effective_port,
-        )
-        return StreamServerBundle(servers)
+    except OSError as exc:
+        if _is_ipv6_family_unavailable(exc):
+            logger.warning(
+                "net: IPv6 no disponible al bindear :::%s; se continúa solo con IPv4 (0.0.0.0)",
+                effective_port,
+            )
+            return StreamServerBundle(servers)
+        await _close_servers(servers)
+        raise
 
     servers.append(await asyncio.start_server(client_connected_cb, sock=v6_sock))
     return StreamServerBundle(servers)
