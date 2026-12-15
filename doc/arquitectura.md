@@ -88,7 +88,7 @@ Resumen de mecanismos IPC en el nodo:
 ## Despliegue (Docker Compose)
 
 - **Servicios**: 4–5 contenedores de nodo + 1 contenedor de billetera.
-- **Nodos**: Misma imagen, distinta configuración por contenedor (puertos, `--peers`, `--difficulty`, número de workers / núcleos asignados). Se pueden limitar núcleos con `cpuset-cpus` o similar para simular nodos con distinta capacidad.
-- **Efecto de `--pow-workers`**: la red usa la misma dificultad y los nodos varían `--pow-workers` y núcleos (`cpus`/`cpuset-cpus`); con menos núcleos que workers el speedup se satura.
+- **Nodos**: Misma imagen, distinta configuración por contenedor (puertos, `--peers`, `--difficulty`, número de workers / núcleos asignados). Se limitan núcleos con el techo CFS `cpus` de Compose (alternativa: `cpuset-cpus`) para simular nodos con distinta capacidad.
+- **Efecto de `--pow-workers`**: la red usa la misma dificultad y los nodos varían `--pow-workers` y `cpus`; con menos núcleos que workers el speedup se satura.
 - **Billetera**: Cliente que apunta a uno o más nodos por URL (puerto HTTP).
 - **Red**: Una red Docker común para que los nodos se vean por nombre de servicio o por IP asignada.
