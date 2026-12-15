@@ -6,6 +6,7 @@ from typing import List
 from main.application.interfaces.transaction_repository import ITransactionRepository
 from main.domain.models.active_account import ActiveAccount
 from main.domain.models.transaction import Transaction
+from main.infrastructure.logging.node_logger import get_logger, trunc
 from main.infrastructure.persistence.sqlite.blockchain_repository import (
     _connect,
     _transaction_from_row,
@@ -17,6 +18,8 @@ from main.infrastructure.validation.transaction_validator import (
     GENESIS_SENDER,
 )
 from main.repository.dto.mappers import transaction_to_dto
+
+logger = get_logger("tx")
 
 
 class SQLiteTransactionRepository(ITransactionRepository):
@@ -46,7 +49,13 @@ class SQLiteTransactionRepository(ITransactionRepository):
                             dto.public_key,
                         ),
                     )
-                except sqlite3.IntegrityError:
+                except sqlite3.IntegrityError as exc:
+                    logger.warning(
+                        "tx: IntegrityError al agregar al mempool "
+                        "categoría=persistencia tx_id=%s motivo=%s",
+                        trunc(dto.id),
+                        exc,
+                    )
                     return
                 conn.commit()
 

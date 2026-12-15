@@ -168,10 +168,20 @@ class TCPMessageSender(IMessageSender):
                 len(targets),
                 f" (excl. {exclude_node_id})" if exclude_node_id else "",
             )
-        await asyncio.gather(
+        results = await asyncio.gather(
             *(self._write_message(conn, message) for conn in targets),
             return_exceptions=True,
         )
+        for conn, result in zip(targets, results):
+            if isinstance(result, BaseException):
+                logger.warning(
+                    "tcp: fallo en broadcast categoría=comunicación "
+                    "peer=%s:%s node_id=%s motivo=%s",
+                    conn.host,
+                    conn.port,
+                    conn.node_id or "?",
+                    result,
+                )
 
     def connected_count(self) -> int:
         seen: set[str] = set()
@@ -283,7 +293,16 @@ class TCPMessageSender(IMessageSender):
         while self._running and conn.handshake_done:
             try:
                 message = await self._read_message(conn, conn.public_key)
-            except (asyncio.IncompleteReadError, ConnectionResetError, ValueError):
+            except ValueError as exc:
+                logger.info(
+                    "tcp: sobre inválido categoría=protocolo peer=%s:%s node_id=%s motivo=%s",
+                    conn.host,
+                    conn.port,
+                    conn.node_id or "?",
+                    exc,
+                )
+                break
+            except (asyncio.IncompleteReadError, ConnectionResetError):
                 break
             if message.type == MessageType.HELLO:
                 continue
